@@ -1092,6 +1092,18 @@ grep -rnE --exclude-dir=node_modules "eager-resume|AudioResumeController|touchen
 
 **Replace with:** nothing. A listener added only for that can go.
 
+### `<daw-annotation-list>` follows its track
+
+The list follows the `id` in `for` when a track gets it or loses it, and when the track is added or removed. Before, a list that came before its track stayed empty, and one whose track was removed or replaced kept the old rows, until something else drew it again. It no longer warns `target not found`, since the track can still come. It warns once when the `id` is another element's.
+
+**Find:** code that makes the list draw again after its track has changed.
+
+```bash
+grep -rn --exclude-dir=node_modules "daw-annotation-list" .
+```
+
+**Replace with:** nothing. A `requestUpdate()` on the list, or a `for` that is set again, can go when it was only there for that.
+
 ### `<daw-time-format>` and `<daw-time-display>` read the format from `target.timeFormat`
 
 They took it from the `detail.format` of `daw-time-format-change`. The event now only tells them to read the target again. `<daw-editor>` has `timeFormat`, so a page with an editor changes nothing. An element of your own that a `<daw-transport for>` names needs the property as well as the event: without it both show `hh:mm:ss.sss`.
