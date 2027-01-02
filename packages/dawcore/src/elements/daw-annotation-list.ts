@@ -94,10 +94,11 @@ export class DawAnnotationListElement extends LitElement {
   /** The track this list is subscribed to, and the way back out of it. */
   private _watchedTrack: DawAnnotationTrackElement | null = null;
   private _unwatch: (() => void) | null = null;
-  private _warnedMissing = false;
+  /** The `for` that was last warned about as another element's id. */
+  private _warnedFor: string | null = null;
   /** Warn once per resolved `for` target when bars mode can't find a host
-   *  editor — reset alongside `_warnedMissing` on `for` change so a
-   *  retargeted list can warn again for its new target. */
+   *  editor — reset on `for` change so a retargeted list can warn again for
+   *  its new target. */
   private _warnedNoEditorForBars = false;
   /** A wait for <daw-editor> to be defined is registered (#981): one per connection. */
   private _awaitingEditor = false;
@@ -176,16 +177,16 @@ export class DawAnnotationListElement extends LitElement {
   get track(): DawAnnotationTrackElement | null {
     if (!this.for) return null;
     const el = document.getElementById(this.for);
-    if (!el || el.tagName !== 'DAW-ANNOTATION-TRACK') {
-      if (!this._warnedMissing) {
+    // It can still come (`watchTree`).
+    if (!el) return null;
+    if (el.tagName !== 'DAW-ANNOTATION-TRACK') {
+      if (this._warnedFor !== this.for) {
         console.warn(
-          el
-            ? '[dawcore] <daw-annotation-list for="' +
-                this.for +
-                '"> target is not a <daw-annotation-track>'
-            : '[dawcore] <daw-annotation-list for="' + this.for + '"> target not found'
+          '[dawcore] <daw-annotation-list for="' +
+            this.for +
+            '"> target is not a <daw-annotation-track>'
         );
-        this._warnedMissing = true;
+        this._warnedFor = this.for;
       }
       return null;
     }
@@ -194,10 +195,9 @@ export class DawAnnotationListElement extends LitElement {
 
   protected willUpdate(changed: Map<string, unknown>): void {
     // Allow a retargeted list to warn again for its new `for` value.
-    if (changed.has('for')) {
-      this._warnedMissing = false;
-      this._warnedNoEditorForBars = false;
-    }
+    if (changed.has('for')) this._warnedNoEditorForBars = false;
+    // The mark is an id of the watched track: another track can have the same one.
+    if (this.track !== this._watchedTrack) this._playingId = null;
   }
 
   /** The listeners of this connection, aborted in disconnectedCallback. */

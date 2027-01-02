@@ -466,16 +466,23 @@ describe('<daw-annotation-list>', () => {
     expect(after[1]).toBe(before.get('a'));
   });
 
-  it('renders empty and warns on unresolvable for target', async () => {
+  it('warns again of another element when `for` changes', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const orphan = document.createElement('daw-annotation-list') as DawAnnotationListElement;
-    orphan.setAttribute('for', 'missing');
-    document.body.appendChild(orphan);
-    await flush();
-    await orphan.updateComplete;
-    expect(orphan.shadowRoot!.querySelectorAll('.annotation-row')).toHaveLength(0);
-    expect(warn).toHaveBeenCalled();
-    orphan.remove();
+    const others = ['one', 'two'].map((id) =>
+      document.body.appendChild(Object.assign(document.createElement('div'), { id }))
+    );
+    for (const { id } of others) {
+      list.setAttribute('for', id);
+      await list.updateComplete;
+      await list.updateComplete;
+    }
+    expect(list.shadowRoot!.querySelectorAll('.annotation-row')).toHaveLength(0);
+    expect(warn.mock.calls).toEqual(
+      ['one', 'two'].map((id) => [
+        `[dawcore] <daw-annotation-list for="${id}"> target is not a <daw-annotation-track>`,
+      ])
+    );
+    others.forEach((other) => other.remove());
     warn.mockRestore();
   });
 
@@ -833,5 +840,93 @@ describe('<daw-annotation-list>: a target that comes, goes or changes', () => {
     chorus.remove();
     await settle(list);
     expect(texts(list)).toEqual([]);
+  });
+
+  it('says nothing about a track that is not there yet, and warns of another element once', async () => {
+    const list = await makeList();
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(texts(list)).toEqual([]);
+
+    const other = document.createElement('div');
+    other.id = 'lyrics';
+    document.body.appendChild(other);
+    await settle(list);
+    document.body.appendChild(document.createElement('p'));
+    await settle(list);
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+      '[dawcore] <daw-annotation-list for="lyrics"> target is not a <daw-annotation-track>'
+    );
+  });
+
+  it('draws nothing again when the page changes elsewhere', async () => {
+    document.body.appendChild(makeTrack('lyrics', 'First'));
+    const list = await makeList();
+    const requestUpdate = vi.spyOn(list, 'requestUpdate');
+    document.body.appendChild(document.createElement('p')).id = 'elsewhere';
+    await settle(list);
+    expect(requestUpdate).not.toHaveBeenCalled();
+  });
+
+  describe('the playing mark', () => {
+    // Not the real element here: a stand-in that plays.
+    const makeEditor = (state: { isPlaying?: boolean; isPaused?: boolean }) => {
+      const editor = document.createElement('daw-editor');
+      const stand = { isPlaying: false, isPaused: false, currentTime: 1, ...state };
+      return Object.assign(document.body.appendChild(editor), stand, {
+        _committedAnnotations: (_track: unknown, annotations: unknown) => annotations,
+      });
+    };
+    const playTo = (editor: HTMLElement, time: number) =>
+      editor.dispatchEvent(new CustomEvent('daw-timeupdate', { detail: { time }, bubbles: true }));
+    const marked = (list: DawAnnotationListElement) =>
+      [...list.shadowRoot!.querySelectorAll('.annotation-row.playing')].map((row) =>
+        row.querySelector('.annotation-row-text')!.textContent!.trim()
+      );
+
+    it('stays with its track: the same id in a track that does not play is not marked', async () => {
+      const playing = makeEditor({ isPlaying: true });
+      const stopped = makeEditor({});
+      const verse = makeTrack('lyrics', 'Verse');
+      const chorus = makeTrack('other', 'Chorus');
+      playing.append(verse);
+      stopped.append(chorus);
+      const list = await makeList();
+      playTo(playing, 1);
+      await settle(list);
+      expect(marked(list)).toEqual(['Verse']);
+
+      verse.id = 'old';
+      chorus.id = 'lyrics';
+      await settle(list);
+      expect(texts(list)).toEqual(['Chorus']);
+      expect(marked(list)).toEqual([]);
+    });
+
+    it('is gone when the editor stopped while there was no track', async () => {
+      const editor = makeEditor({ isPlaying: true });
+      const verse = makeTrack('lyrics', 'Verse');
+      editor.append(verse);
+      const list = await makeList();
+      playTo(editor, 1);
+      await settle(list);
+
+      verse.remove();
+      await settle(list);
+      editor.isPlaying = false;
+      editor.dispatchEvent(new CustomEvent('daw-stop', { bubbles: true }));
+      editor.append(makeTrack('lyrics', 'Chorus'));
+      await settle(list);
+      expect(texts(list)).toEqual(['Chorus']);
+      expect(marked(list)).toEqual([]);
+    });
+
+    it('is at the cursor of a paused editor in the new track', async () => {
+      const editor = makeEditor({ isPaused: true });
+      const list = await makeList();
+      editor.append(makeTrack('lyrics', 'Verse'));
+      await settle(list);
+      await settle(list);
+      expect(marked(list)).toEqual(['Verse']);
+    });
   });
 });
