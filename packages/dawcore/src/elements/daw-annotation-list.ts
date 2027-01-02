@@ -53,6 +53,10 @@ interface PlaybackHost extends HTMLElement {
   ): readonly AnnotationData[];
 }
 
+/** The `<daw-editor>` a track is in. */
+const editorAround = (track: Element | null): Element | null =>
+  track?.closest('daw-editor') ?? null;
+
 /**
  * Scrollable text panel over a <daw-annotation-track>'s annotations — the same
  * store the editor lane draws from (#983). It subscribes to it; a text edit
@@ -82,7 +86,8 @@ export class DawAnnotationListElement extends LitElement {
 
   /** Playback-following highlight, separate from the track's selection so
    *  playback never disturbs selection/keyboard editing. Driven by
-   *  daw-timeupdate while the editor plays or is paused (#1084), cleared on daw-stop. */
+   *  daw-timeupdate while the editor plays or is paused (#1084), cleared on daw-stop
+   *  and when the list takes up another track or its track another editor. */
   private _playingId: string | null = null;
   /** Core's per-frame lookup of the annotation the playhead is in. */
   private _lookup = createAnnotationLookup<AnnotationData>();
@@ -93,12 +98,12 @@ export class DawAnnotationListElement extends LitElement {
   private _stopEditIds: (() => void) | null = null;
   /** The track this list is subscribed to, and the way back out of it. */
   private _watchedTrack: DawAnnotationTrackElement | null = null;
+  /** The `<daw-editor>` that track was in: the one that plays it and counts its bars. */
+  private _watchedEditor: Element | null = null;
   private _unwatch: (() => void) | null = null;
   /** The `for` that was last warned about as another element's id. */
   private _warnedFor: string | null = null;
-  /** Warn once per resolved `for` target when bars mode can't find a host
-   *  editor — reset on `for` change so a retargeted list can warn again for
-   *  its new target. */
+  /** Bars mode found no editor for the watched track, and has said so. */
   private _warnedNoEditorForBars = false;
   /** A wait for <daw-editor> to be defined is registered (#981): one per connection. */
   private _awaitingEditor = false;
@@ -194,10 +199,20 @@ export class DawAnnotationListElement extends LitElement {
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
-    // Allow a retargeted list to warn again for its new `for` value.
-    if (changed.has('for')) this._warnedNoEditorForBars = false;
-    // The mark is an id of the watched track: another track can have the same one.
-    if (this.track !== this._watchedTrack) this._playingId = null;
+    // Back at an id it has warned of before, it warns again.
+    if (changed.has('for') && this._warnedFor !== this.for) this._warnedFor = null;
+    if (!this._isRetargeted()) return;
+    this._warnedNoEditorForBars = false;
+    // The mark is an id of the watched track, set by its editor: another track
+    // can have the same id, and another editor can be at rest.
+    this._playingId = null;
+    this._markWhilePaused();
+  }
+
+  /** `for` leads to another track than the watched one, or that track is in another editor. */
+  private _isRetargeted(): boolean {
+    const { track } = this;
+    return track !== this._watchedTrack || editorAround(track) !== this._watchedEditor;
   }
 
   /** The listeners of this connection, aborted in disconnectedCallback. */
@@ -214,7 +229,7 @@ export class DawAnnotationListElement extends LitElement {
     document.addEventListener('daw-timeupdate', this._onTimeUpdate as EventListener, { signal });
     document.addEventListener('daw-stop', this._onStop as EventListener, { signal });
     const unwatchTree = watchTree(document, () => {
-      if (this.track !== this._watchedTrack) this.requestUpdate();
+      if (this._isRetargeted()) this.requestUpdate();
     });
     signal.addEventListener('abort', unwatchTree);
   }
@@ -269,13 +284,17 @@ export class DawAnnotationListElement extends LitElement {
    * An edit in progress follows its id on its own (`_beginEdit`).
    */
   private _ensureWatching(): void {
-    const track = this.track;
-    if (track === this._watchedTrack) return;
+    if (!this._isRetargeted()) return;
     this._unwatchTrack();
-    // A track not upgraded yet has no owner: retried at the next update.
-    const owner = track ? ownerForHost(track) : undefined;
-    if (!track || !owner) return;
+    const track = this.track;
     this._watchedTrack = track;
+    this._watchedEditor = editorAround(track);
+    if (!track) return;
+    const owner = ownerForHost(track);
+    if (!owner) {
+      this._awaitTrackDefinition();
+      return;
+    }
     const redraw = () => this.requestUpdate();
     const stopStore = owner.subscribe(() => {
       // A change with no id change (an annotation put back) decides again too.
@@ -293,7 +312,17 @@ export class DawAnnotationListElement extends LitElement {
       track.removeEventListener('daw-annotation-track-drawn-change', redraw);
       track.removeEventListener('daw-annotation-track-drag-end', dragEnded);
     };
-    this._markWhilePaused();
+  }
+
+  /** A track that is not upgraded yet has no annotations to watch: it is taken up once it is. */
+  private _awaitTrackDefinition(): void {
+    const signal = this._listeners?.signal;
+    if (!signal || customElements.get('daw-annotation-track')) return;
+    void customElements.whenDefined('daw-annotation-track').then(() => {
+      if (signal.aborted) return;
+      this._unwatchTrack();
+      this.requestUpdate();
+    });
   }
 
   /**
@@ -351,6 +380,7 @@ export class DawAnnotationListElement extends LitElement {
     this._unwatch?.();
     this._unwatch = null;
     this._watchedTrack = null;
+    this._watchedEditor = null;
   }
 
   /** An edit of `id` on the watched track starts; it follows the track's id changes
@@ -412,7 +442,7 @@ export class DawAnnotationListElement extends LitElement {
   };
 
   private _playbackOf(track: DawAnnotationTrackElement | null): PlaybackHost | null {
-    return (track?.closest('daw-editor') as PlaybackHost | null | undefined) ?? null;
+    return editorAround(track) as PlaybackHost | null;
   }
 
   /** While paused no frame follows an edit of the annotations: mark again. */
@@ -438,7 +468,7 @@ export class DawAnnotationListElement extends LitElement {
   }
 
   private _onStop = (e: Event): void => {
-    if (e.target !== this.track?.closest('daw-editor')) return;
+    if (e.target !== editorAround(this.track)) return;
     if (this._playingId === null) return;
     this._playingId = null;
     this.requestUpdate();
@@ -608,7 +638,9 @@ export class DawAnnotationListElement extends LitElement {
   }
 
   render() {
-    const track = this.track;
+    const target = this.track;
+    // One that is not upgraded yet is drawn as none (`_awaitTrackDefinition`).
+    const track = target && ownerForHost(target) ? target : null;
     const annotations = this._listOf(track);
     const activeId = track?.activeAnnotationId ?? null;
     const editable = track?.editable ?? false;

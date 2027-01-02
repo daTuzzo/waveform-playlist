@@ -721,6 +721,33 @@ describe('<daw-annotation-list>', () => {
       barsList.remove();
     });
 
+    it('draws bars once its track is put into an editor', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const barsTrack = document.createElement('daw-annotation-track') as DawAnnotationTrackElement;
+      barsTrack.id = 'bars-later';
+      barsTrack.innerHTML = '<daw-annotation id="s" start="4" end="8">Later</daw-annotation>';
+      const editor = Object.assign(document.createElement('daw-editor'), {
+        _songTempo: () => songTempo(120),
+        _musicalTime: { tempos: [], meters: FOUR_FOUR },
+      });
+      const barsList = document.createElement('daw-annotation-list') as DawAnnotationListElement;
+      barsList.setAttribute('for', 'bars-later');
+      barsList.setAttribute('time-display', 'bars');
+      document.body.append(editor, barsTrack, barsList);
+      await flush();
+      await barsList.updateComplete;
+      const times = () => barsList.shadowRoot!.querySelector('.annotation-row-times')!.textContent;
+      expect(times()).toContain('0:04.000');
+
+      editor.append(barsTrack);
+      await flush();
+      await barsList.updateComplete;
+      expect(times()).toContain('3.1 – 5.1');
+
+      editor.remove();
+      barsList.remove();
+    });
+
     it('falls back to time display and warns once when no host editor is resolvable', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const orphanTrack = document.createElement(
@@ -858,6 +885,31 @@ describe('<daw-annotation-list>: a target that comes, goes or changes', () => {
     );
   });
 
+  it("warns again when it is back at an id that is another element's", async () => {
+    const other = document.createElement('div');
+    other.id = 'other';
+    document.body.append(other, makeTrack('lyrics', 'First'));
+    const list = await makeList();
+    for (const id of ['other', 'lyrics', 'other']) {
+      list.setAttribute('for', id);
+      await settle(list);
+    }
+    expect(console.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('says for each track in no editor that it draws no bars', async () => {
+    document.body.append(makeTrack('lyrics', 'First'), makeTrack('chorus', 'Second'));
+    const list = await makeList();
+    list.timeDisplay = 'bars';
+    await settle(list);
+    await settle(list);
+    expect(console.warn).toHaveBeenCalledTimes(1);
+
+    list.setAttribute('for', 'chorus');
+    await settle(list);
+    expect(console.warn).toHaveBeenCalledTimes(2);
+  });
+
   it('draws nothing again when the page changes elsewhere', async () => {
     document.body.appendChild(makeTrack('lyrics', 'First'));
     const list = await makeList();
@@ -918,6 +970,44 @@ describe('<daw-annotation-list>: a target that comes, goes or changes', () => {
       await settle(list);
       expect(texts(list)).toEqual(['Chorus']);
       expect(marked(list)).toEqual([]);
+    });
+
+    it('ends when the playing track moves to an editor at rest', async () => {
+      const playing = makeEditor({ isPlaying: true });
+      const stopped = makeEditor({});
+      const verse = makeTrack('lyrics', 'Verse');
+      playing.append(verse);
+      const list = await makeList();
+      playTo(playing, 1);
+      await settle(list);
+      expect(marked(list)).toEqual(['Verse']);
+
+      stopped.append(verse);
+      await settle(list);
+      expect(texts(list)).toEqual(['Verse']);
+      expect(marked(list)).toEqual([]);
+    });
+
+    it('stays when another editor stops', async () => {
+      const playing = makeEditor({ isPlaying: true });
+      playing.append(makeTrack('lyrics', 'Verse'));
+      const list = await makeList();
+      playTo(playing, 1);
+      makeEditor({}).dispatchEvent(new CustomEvent('daw-stop', { bubbles: true }));
+      await settle(list);
+      expect(marked(list)).toEqual(['Verse']);
+    });
+
+    it('is drawn with the rows when the list comes back to a paused editor', async () => {
+      const editor = makeEditor({ isPaused: true });
+      editor.append(makeTrack('lyrics', 'Verse'));
+      const list = await makeList();
+      list.remove();
+      const drawn = vi.spyOn(list, 'render');
+      document.body.append(list);
+      await settle(list);
+      expect(marked(list)).toEqual(['Verse']);
+      expect(drawn).toHaveBeenCalledTimes(1);
     });
 
     it('is at the cursor of a paused editor in the new track', async () => {

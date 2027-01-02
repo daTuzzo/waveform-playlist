@@ -1094,7 +1094,7 @@ grep -rnE --exclude-dir=node_modules "eager-resume|AudioResumeController|touchen
 
 ### `<daw-annotation-list>` follows its track
 
-The list follows the `id` in `for` when a track gets it or loses it, and when the track is added or removed. Before, a list that came before its track stayed empty, and one whose track was removed or replaced kept the old rows, until something else drew it again. It no longer warns `target not found`, since the track can still come. It warns once when the `id` is another element's.
+The list follows the `id` in `for` when a track gets it or loses it, and when the track is added, removed or moved to another `<daw-editor>`. Before, a list that came before its track stayed empty, and one whose track was removed or replaced kept the old rows, until something else drew it again. It no longer warns `target not found`, since the track can still come. It warns once when the `id` is another element's.
 
 **Find:** code that makes the list draw again after its track has changed.
 
