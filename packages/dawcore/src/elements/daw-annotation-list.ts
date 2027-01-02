@@ -103,8 +103,8 @@ export class DawAnnotationListElement extends LitElement {
   private _unwatch: (() => void) | null = null;
   /** The `for` that was last warned about as another element's id. */
   private _warnedFor: string | null = null;
-  /** Bars mode found no editor for the watched track, and has said so. */
-  private _warnedNoEditorForBars = false;
+  /** The track that bars mode last found no editor for, and said so. */
+  private _warnedNoBarsFor: Element | null = null;
   /** A wait for <daw-editor> to be defined is registered (#981): one per connection. */
   private _awaitingEditor = false;
   /** Set around `_cancelEdit`'s `span.blur()` so the resulting synchronous
@@ -202,7 +202,6 @@ export class DawAnnotationListElement extends LitElement {
     // Back at an id it has warned of before, it warns again.
     if (changed.has('for') && this._warnedFor !== this.for) this._warnedFor = null;
     if (!this._isRetargeted()) return;
-    this._warnedNoEditorForBars = false;
     // The mark is an id of the watched track, set by its editor: another track
     // can have the same id, and another editor can be at rest.
     this._playingId = null;
@@ -284,7 +283,8 @@ export class DawAnnotationListElement extends LitElement {
    * An edit in progress follows its id on its own (`_beginEdit`).
    */
   private _ensureWatching(): void {
-    if (!this._isRetargeted()) return;
+    // An update that was asked for before the list left the page runs after it has.
+    if (!this.isConnected || !this._isRetargeted()) return;
     this._unwatchTrack();
     const track = this.track;
     this._watchedTrack = track;
@@ -498,13 +498,13 @@ export class DawAnnotationListElement extends LitElement {
         );
         return start.bar + '.' + start.beat + ' – ' + end.bar + '.' + end.beat;
       }
-      if (!this._warnedNoEditorForBars && !editorPending) {
+      if (this._warnedNoBarsFor !== this.track && !editorPending) {
         console.warn(
           '[dawcore] <daw-annotation-list for="' +
             this.for +
             '" time-display="bars"> found no parent <daw-editor> — falling back to time display'
         );
-        this._warnedNoEditorForBars = true;
+        this._warnedNoBarsFor = this.track;
       }
     }
     return formatAnnotationTime(a.start) + ' – ' + formatAnnotationTime(a.end);

@@ -904,6 +904,9 @@ describe('<daw-annotation-list>: a target that comes, goes or changes', () => {
     await settle(list);
     await settle(list);
     expect(console.warn).toHaveBeenCalledTimes(1);
+    document.body.append(list);
+    await settle(list);
+    expect(console.warn).toHaveBeenCalledTimes(1);
 
     list.setAttribute('for', 'chorus');
     await settle(list);
@@ -983,6 +986,23 @@ describe('<daw-annotation-list>: a target that comes, goes or changes', () => {
       expect(marked(list)).toEqual(['Verse']);
 
       stopped.append(verse);
+      await settle(list);
+      expect(texts(list)).toEqual(['Verse']);
+      expect(marked(list)).toEqual([]);
+    });
+
+    it('is gone when the editor stopped while the list was out of the page', async () => {
+      const editor = makeEditor({ isPaused: true });
+      editor.append(makeTrack('lyrics', 'Verse'));
+      const list = await makeList();
+      expect(marked(list)).toEqual(['Verse']);
+
+      list.requestUpdate();
+      list.remove();
+      await settle(list);
+      editor.isPaused = false;
+      editor.dispatchEvent(new CustomEvent('daw-stop', { bubbles: true }));
+      document.body.append(list);
       await settle(list);
       expect(texts(list)).toEqual(['Verse']);
       expect(marked(list)).toEqual([]);

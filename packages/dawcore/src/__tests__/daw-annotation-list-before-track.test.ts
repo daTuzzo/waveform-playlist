@@ -27,11 +27,19 @@ it('draws nothing for a track that is not defined yet, and its annotations once 
   await settle();
   expect(requestUpdate).not.toHaveBeenCalled();
 
+  const gone = document.createElement('daw-annotation-list') as DawAnnotationListElement;
+  gone.setAttribute('for', 'lyrics');
+  document.body.append(gone);
+  await gone.updateComplete;
+  gone.remove();
+  const goneUpdate = vi.spyOn(gone, 'requestUpdate');
+
   await import('../elements/daw-annotation');
   await import('../elements/daw-annotation-track');
   await settle();
   await settle();
   expect(texts()).toEqual(['First']);
+  expect(goneUpdate).not.toHaveBeenCalled();
 
   document
     .querySelector('daw-annotation-track')!
