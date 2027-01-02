@@ -770,3 +770,68 @@ describe('<daw-annotation-list>: listeners of a connection (D8, #848)', () => {
     expect(onDocument.live()).toBe(0);
   });
 });
+
+describe('<daw-annotation-list>: a target that comes, goes or changes', () => {
+  const makeTrack = (id: string, text: string) => {
+    const track = document.createElement('daw-annotation-track') as DawAnnotationTrackElement;
+    track.id = id;
+    track.innerHTML = `<daw-annotation id="a" start="0" end="2">${text}</daw-annotation>`;
+    return track;
+  };
+  const makeList = async () => {
+    const list = document.createElement('daw-annotation-list') as DawAnnotationListElement;
+    list.setAttribute('for', 'lyrics');
+    document.body.appendChild(list);
+    await settle(list);
+    return list;
+  };
+  const settle = async (list: DawAnnotationListElement) => {
+    await flush();
+    await list.updateComplete;
+  };
+  const texts = (list: DawAnnotationListElement) =>
+    [...list.shadowRoot!.querySelectorAll('.annotation-row-text')].map((el) => el.textContent);
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+
+  it('shows a track that is added after the list, and its later changes', async () => {
+    const list = await makeList();
+    expect(texts(list)).toEqual([]);
+
+    const track = makeTrack('lyrics', 'First');
+    document.body.appendChild(track);
+    await settle(list);
+    expect(texts(list)).toEqual(['First']);
+
+    track.insertAdjacentHTML(
+      'beforeend',
+      '<daw-annotation id="b" start="2" end="4">Second</daw-annotation>'
+    );
+    await settle(list);
+    expect(texts(list)).toEqual(['First', 'Second']);
+  });
+
+  it('follows the id to another track, and is empty once that track is removed', async () => {
+    const verse = makeTrack('lyrics', 'Verse');
+    const chorus = makeTrack('other', 'Chorus');
+    document.body.append(verse, chorus);
+    const list = await makeList();
+    expect(texts(list)).toEqual(['Verse']);
+
+    verse.id = 'old';
+    chorus.id = 'lyrics';
+    await settle(list);
+    expect(texts(list)).toEqual(['Chorus']);
+
+    chorus.remove();
+    await settle(list);
+    expect(texts(list)).toEqual([]);
+  });
+});

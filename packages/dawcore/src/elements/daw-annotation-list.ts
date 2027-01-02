@@ -34,6 +34,7 @@ import {
 import type { MusicalTime, SongTempo } from '@waveform-playlist/core';
 import type { DawAnnotationSelectDetail, DawTimeUpdateDetail } from '../events';
 import { editorNotDefinedYet, hostEditorOf, whenEditorDefined } from '../utils/host-editor';
+import { watchTree } from '../utils/tree-watch';
 
 /** Structural view of the host editor — only what bars-mode formatting touches. */
 interface AnnotationListHostEditor extends HTMLElement {
@@ -212,6 +213,10 @@ export class DawAnnotationListElement extends LitElement {
     document.addEventListener('daw-annotation-select', this._onSelect as EventListener, { signal });
     document.addEventListener('daw-timeupdate', this._onTimeUpdate as EventListener, { signal });
     document.addEventListener('daw-stop', this._onStop as EventListener, { signal });
+    const unwatchTree = watchTree(document, () => {
+      if (this.track !== this._watchedTrack) this.requestUpdate();
+    });
+    signal.addEventListener('abort', unwatchTree);
   }
 
   disconnectedCallback() {
@@ -260,8 +265,8 @@ export class DawAnnotationListElement extends LitElement {
 
   /**
    * (Re)subscribe when the resolved track changes: the owner's store (the data) and the
-   * track's own redraw event (`editable`). The track's attributes and the page's elements
-   * are not watched. An edit in progress follows its id on its own (`_beginEdit`).
+   * track's own redraw event (`editable`). The track's other attributes are not watched.
+   * An edit in progress follows its id on its own (`_beginEdit`).
    */
   private _ensureWatching(): void {
     const track = this.track;
